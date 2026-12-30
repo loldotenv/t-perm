@@ -1,0 +1,11 @@
+{
+    "name": "cubesheet-scrambler-bench",
+    "private": true,
+    "type": "module",
+    "dependencies": {
+        "@cubingcenter/scrambler": "2.5.0",
+        "@xkalfdev/cube-kit": "0.5.0",
+        "cstimer_module": "0.1.5",
+        "cubing": "0.66.1"
+    }
+}

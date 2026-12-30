@@ -1,0 +1,14 @@
+{
+    "name": "cubesheet-scrambler",
+    "version": "0.1.0",
+    "private": true,
+    "description": "Random-state puzzle scrambles after the WCA Regulations, in Rust compiled to WebAssembly",
+    "license": "MIT",
+    "type": "module",
+    "exports": {
+        ".": { "types": "./index.d.ts", "default": "./index.js" },
+        "./scrambler.wasm": "./scrambler.wasm"
+    },
+    "files": ["index.js", "index.d.ts", "scrambler.wasm"],
+    "scripts": { "test": "node --test" }
+}

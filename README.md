@@ -1,6 +1,6 @@
-# cubesheet-scrambler
+# T Perm
 
-Scrambles for every WCA puzzle and Face Turning Octahedron, written in Rust from the [WCA Regulations](https://www.worldcubeassociation.org/regulations/#4b3). It runs as a Rust library, on the command line, and in the browser as a 117 KB (compressed) WebAssembly file. It makes the scrambles of the [CubeSheet timer](https://cubesheet.vercel.app/timer).
+Scrambles for every WCA puzzle and Face Turning Octahedron, written in Rust from the [WCA Regulations](https://www.worldcubeassociation.org/regulations/#4b3). It runs as a Rust library, on the command line, and in the browser as a 117 KB (compressed) WebAssembly file. It began as the scrambler of the [CubeSheet timer](https://cubesheet.vercel.app/timer).
 
 - **Random state:** every state is equally likely wherever the Regulations ask for it
 - **No tables to download:** the first 3x3x3 scramble is ready in about 0.1 s and the first 4x4x4 in about 0.3 s, tables included
@@ -19,7 +19,7 @@ cargo run --release -- 444 5
 ### Rust
 
 ```rust
-use cubesheet_scrambler::{Event, Scrambler, System};
+use t_perm::{Event, Scrambler, System};
 
 let mut scrambler = Scrambler::new();
 println!("{}", scrambler.scramble(Event::Four, &mut System));

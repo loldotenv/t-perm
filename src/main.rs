@@ -6,7 +6,7 @@ fn main() -> std::process::ExitCode {
     use std::io::Write;
     use std::process::ExitCode;
 
-    use cubesheet_scrambler::{Event, Scrambler, System};
+    use t_perm::{Event, Scrambler, System};
 
     let (options, words): (Vec<_>, Vec<_>) = std::env::args().skip(1).partition(|a| a.starts_with("--"));
     let event = words.first().map_or(Ok(Event::Three), |id| id.parse());
@@ -14,7 +14,7 @@ fn main() -> std::process::ExitCode {
     let known = options.iter().all(|o| ["--lines", "--large"].contains(&o.as_str()));
     let (Ok(event), Ok(count), true) = (event, count, known) else {
         let ids: Vec<_> = Event::ALL.iter().map(|e| e.id()).collect();
-        eprintln!("usage: cubesheet-scrambler [event] [count] [--lines] [--large]\nevents: {}", ids.join(" "));
+        eprintln!("usage: t-perm [event] [count] [--lines] [--large]\nevents: {}", ids.join(" "));
         return ExitCode::FAILURE;
     };
     let has = |name: &str| options.iter().any(|o| o == name);

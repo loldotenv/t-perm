@@ -1,5 +1,5 @@
 {
-    "name": "cubesheet-scrambler-bench",
+    "name": "t-perm-bench",
     "private": true,
     "type": "module",
     "dependencies": {

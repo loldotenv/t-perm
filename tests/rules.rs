@@ -1,16 +1,16 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
-use cubesheet_scrambler::cube::{Cube, Turns, axis, odd};
-use cubesheet_scrambler::cube4::{FIRST_WIDE, FourSolver, PAIRING_TURNS};
-use cubesheet_scrambler::near::{MATCHED, Near};
-use cubesheet_scrambler::octahedron::Octahedron;
-use cubesheet_scrambler::scramble::{Orientation, Scrambler, same_puzzle, write};
-use cubesheet_scrambler::small::Small;
-use cubesheet_scrambler::square1::{self, Square1, Turn};
-use cubesheet_scrambler::tables::Size;
-use cubesheet_scrambler::three::{self, ThreeSolver};
-use cubesheet_scrambler::{Event, Random, Seeded};
+use t_perm::cube::{Cube, Turns, axis, odd};
+use t_perm::cube4::{FIRST_WIDE, FourSolver, PAIRING_TURNS};
+use t_perm::near::{MATCHED, Near};
+use t_perm::octahedron::Octahedron;
+use t_perm::scramble::{Orientation, Scrambler, same_puzzle, write};
+use t_perm::small::Small;
+use t_perm::square1::{self, Square1, Turn};
+use t_perm::tables::Size;
+use t_perm::three::{self, ThreeSolver};
+use t_perm::{Event, Random, Seeded};
 
 fn chi_square(seen: &[usize], expected: f64) -> f64 {
     seen.iter().map(|&n| (n as f64 - expected).powi(2) / expected).sum()

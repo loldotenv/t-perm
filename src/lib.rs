@@ -14,7 +14,8 @@ pub mod scramble;
 pub mod small;
 #[doc(hidden)]
 pub mod square1;
-mod tables;
+#[doc(hidden)]
+pub mod tables;
 #[doc(hidden)]
 pub mod three;
 mod walk;

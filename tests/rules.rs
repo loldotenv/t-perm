@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::time::Instant;
 
 use cubesheet_scrambler::cube::{Cube, Turns, axis, odd};
 use cubesheet_scrambler::cube4::{FIRST_WIDE, FourSolver, PAIRING_TURNS};
@@ -7,6 +8,7 @@ use cubesheet_scrambler::octahedron::Octahedron;
 use cubesheet_scrambler::scramble::{Orientation, Scrambler, same_puzzle, write};
 use cubesheet_scrambler::small::Small;
 use cubesheet_scrambler::square1::{self, Square1, Turn};
+use cubesheet_scrambler::tables::Size;
 use cubesheet_scrambler::three::{self, ThreeSolver};
 use cubesheet_scrambler::{Event, Random, Seeded};
 
@@ -72,7 +74,7 @@ fn only_a_cube_held_another_way_is_the_same_puzzle() {
 #[test]
 fn the_table_knows_how_far_pairs_are_from_matched() {
     let turns = Turns::new();
-    let near = Near::new(&turns, &PAIRING_TURNS, FIRST_WIDE, 4, 14);
+    let near = Near::new(&turns, &PAIRING_TURNS, FIRST_WIDE, Size { depth: 4, bits: 14 });
     let mut far = HashMap::from([((MATCHED, false), 0)]);
     let mut edge = vec![(MATCHED, false)];
     for depth in 1..=5 {
@@ -313,4 +315,15 @@ fn large_tables_change_the_speed_and_not_the_rules() {
         let state = puzzle.random_state(&mut rng);
         assert!(square1::play(&puzzle.reach(&state, &mut rng)) == state);
     }
+}
+
+#[test]
+fn hard_square_1_states_do_not_stall() {
+    let mut scrambler = Scrambler::new();
+    scrambler.scramble(Event::Square1, &mut Seeded(1));
+    let clock = Instant::now();
+    for hard in [3_476, 25_151, 33_650] {
+        scrambler.scramble(Event::Square1, &mut Seeded(hard * 1_000_003));
+    }
+    assert!(cfg!(debug_assertions) || clock.elapsed().as_millis() < 1_000);
 }

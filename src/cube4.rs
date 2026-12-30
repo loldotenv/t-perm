@@ -1,24 +1,24 @@
 use std::collections::HashSet;
 
-use crate::cube::{Cube, FACE_TURNS, Places, TURNS, Turns, inverse, odd, random_corners, wasteful};
+use crate::cube::{Cube, FACE_TURNS, Places, TURNS, Turns, compose, inverse, odd, random_corners, wasteful};
 use crate::near::{MATCHED, Match, Near, matching};
 use crate::random::Random;
-use crate::tables::{UNSEEN, distances, rank_subset, subsets};
-use crate::three::{Start, ThreeSolver};
+use crate::tables::{Size, Slide, UNSEEN, choose, distances, rank_subset, subsets};
+use crate::three::ThreeSolver;
 
 const SIDE: usize = 1;
 const SIDE_DEPTH: u8 = 5;
 const FRONT: usize = 2;
 const HALF: usize = 1;
 const RIGHT_WIDE: usize = 7;
-const SPLIT_TURNS: [usize; 23] = turns_of(false);
-pub const PAIRING_TURNS: [usize; 17] = turns_of(true);
+const SPLITS: usize = 23;
+const PAIRINGS: usize = 17;
+const SPLIT_TURNS: [usize; SPLITS] = turns_of(false);
+pub const PAIRING_TURNS: [usize; PAIRINGS] = turns_of(true);
 pub const FIRST_WIDE: usize = 14;
 const PAIRS: usize = 276;
 const SIDES: usize = 70;
 const CENTERS: usize = 2 * SIDES * SIDES * SIDES;
-
-const ALL_TURNS: usize = PAIRING_TURNS.len();
 
 const fn allowed(turn: usize, pairing: bool) -> bool {
     let (side, half) = (turn / 3, turn % 3 == HALF);
@@ -42,39 +42,29 @@ const fn turns_of<const N: usize>(pairing: bool) -> [usize; N] {
     turns
 }
 
-#[derive(Clone)]
-pub struct Effort {
-    pub near: u8,
-    pub slot_bits: u32,
-    pub first: usize,
-    pub roots: usize,
-    pub candidates: usize,
-    pub budget: usize,
-}
-
-impl Effort {
-    pub const QUICK: Self = Self { near: 8, slot_bits: 19, first: 60, roots: 100, candidates: 1, budget: 3_000 };
-    pub const FULL: Self = Self { near: 9, slot_bits: 21, ..Self::QUICK };
-}
+const FIRST_NEAR: Size = Size { depth: 8, bits: 19 };
+const FULL_NEAR: Size = Size { depth: 9, bits: 21 };
+const FIRST_PATHS: usize = 60;
+const ROOTS: usize = 100;
+const LAST_BUDGET: usize = 3_000;
 
 pub struct FourSolver {
-    slide: Vec<[[u32; 256]; 3]>,
+    slides: Vec<Slide>,
     low: Vec<u32>,
     high: Vec<u32>,
     side: Vec<u8>,
     split: Vec<u8>,
     split_near: Vec<[u32; 2]>,
-    split_turns: Vec<[u16; 23]>,
+    split_turns: Vec<[u16; SPLITS]>,
     split_index: Vec<u16>,
-    side_turns: [[[u8; 17]; SIDES]; 3],
+    side_turns: [[[u8; PAIRINGS]; SIDES]; 3],
     centers: Vec<u8>,
-    split_pairs: Vec<[u16; 23]>,
+    split_pairs: Vec<[u16; SPLITS]>,
     apart: Vec<u8>,
     apart_turns: Vec<u32>,
     split_after: Vec<u32>,
     ways: Vec<Cube>,
     near: Near,
-    pub effort: Effort,
 }
 
 type Pairs = [u16; 12];
@@ -87,6 +77,14 @@ fn spare(left: u8) -> u8 {
     }
 }
 
+struct Head {
+    seen: Cube,
+    split: usize,
+    pairs: Pairs,
+    path: Vec<u8>,
+    least: usize,
+}
+
 struct Root {
     cube: Cube,
     path: Vec<u8>,
@@ -94,19 +92,6 @@ struct Root {
     at: Match,
     centers: usize,
     least: usize,
-}
-
-pub struct Reduction {
-    cube: Cube,
-    head: Vec<u8>,
-    spin: usize,
-    tail: Vec<u8>,
-}
-
-impl Reduction {
-    pub fn length(&self) -> usize {
-        self.head.len() + self.tail.len()
-    }
 }
 
 struct Split<'a> {
@@ -152,10 +137,7 @@ fn pair_moves<const T: usize>(turns: &Turns, list: [usize; T]) -> Vec<[u16; T]> 
 }
 
 fn pairs_of(wings: &Places) -> Pairs {
-    let mut at = [0; 24];
-    for (i, &w) in wings.iter().enumerate() {
-        at[w as usize] = i as u8;
-    }
+    let at = inverse(wings);
     std::array::from_fn(|e| pair_id(at[2 * e], at[2 * e + 1]) as u16)
 }
 
@@ -170,7 +152,7 @@ impl Split<'_> {
             return;
         }
         let spare = left - s.split[centers] as usize;
-        let mut turns = s.split_near[centers].get(spare).copied().unwrap_or((1 << SPLIT_TURNS.len()) - 1);
+        let mut turns = s.split_near[centers].get(spare).copied().unwrap_or((1 << SPLITS) - 1);
         if let Some(&last) = self.path.last() {
             turns &= s.split_after[last as usize];
         }
@@ -193,22 +175,13 @@ impl Split<'_> {
 }
 
 impl FourSolver {
-    pub fn new(turns: &Turns, effort: Effort) -> Self {
-        let slide: Vec<[[u32; 256]; 3]> = turns
+    pub fn new(turns: &Turns) -> Self {
+        let slides = turns
             .turn
             .iter()
             .map(|t| {
-                std::array::from_fn(|part| {
-                    std::array::from_fn(|bits| {
-                        (0..24)
-                            .filter(|&to| {
-                                let from = t.centers[to] as usize;
-                                from / 8 == part && bits >> (from % 8) & 1 == 1
-                            })
-                            .map(|to| 1 << to)
-                            .sum()
-                    })
-                })
+                let to = inverse(&t.centers);
+                Slide::new(|from| to[from] as usize)
             })
             .collect();
         let low = (0..4096).map(|m| rank_subset(m, 12) as u32).collect();
@@ -219,15 +192,14 @@ impl FourSolver {
                     .filter(|i| m >> i & 1 == 1)
                     .map(|i| {
                         k += 1;
-                        crate::tables::choose(12 + i, k) as u32
+                        choose(12 + i, k) as u32
                     })
                     .sum()
             })
             .collect();
 
         let subsets8 = subsets(8, 4);
-        let home = Cube::solved();
-        let mut side_turns = [[[0; 17]; SIDES]; 3];
+        let mut side_turns = [[[0; PAIRINGS]; SIDES]; 3];
         for (axis, table) in side_turns.iter_mut().enumerate() {
             for (s, row) in table.iter_mut().enumerate() {
                 let bits = subsets8[s];
@@ -238,17 +210,16 @@ impl FourSolver {
                     (4 * (face % 3 + if near { 0 } else { 3 })) as u8
                 });
                 for (i, &t) in PAIRING_TURNS.iter().enumerate() {
-                    let seen = crate::cube::compose(&centers, &turns.turn[t].centers);
+                    let seen = compose(&centers, &turns.turn[t].centers);
                     row[i] = side_rank(side_mask(&seen, axis)) as u8;
                 }
             }
         }
         let (near, far) = (side_rank(0x0F), side_rank(0xF0));
-        let goals: Vec<usize> =
-            [[near, near, near], [near, far, far], [far, near, far], [far, far, near]].map(|sides| center_id(sides, 0)).to_vec();
+        let goals = [[near, near, near], [near, far, far], [far, near, far], [far, far, near]].map(|sides| center_id(sides, 0));
         let centers = distances(CENTERS, &goals, UNSEEN - 1, |id, see| {
             let s = center_sides(id);
-            for i in 0..17 {
+            for i in 0..PAIRINGS {
                 see(center_id(std::array::from_fn(|a| side_turns[a][s[a]][i] as usize), id & 1 ^ (i >= FIRST_WIDE) as usize));
             }
         });
@@ -271,7 +242,7 @@ impl FourSolver {
             }
         }
         let mut solver = Self {
-            slide,
+            slides,
             low,
             high,
             side: Vec::new(),
@@ -283,41 +254,34 @@ impl FourSolver {
             centers,
             apart_turns: split_pairs
                 .iter()
-                .map(|to| (0..23).filter(|&i| apart[to[i] as usize] != 0).map(|i| 1 << i).sum())
+                .map(|to| (0..SPLITS).filter(|&i| apart[to[i] as usize] != 0).map(|i| 1 << i).sum())
                 .collect(),
             split_after: (0..TURNS)
-                .map(|last| (0..23).filter(|&i| !wasteful(last, SPLIT_TURNS[i])).map(|i| 1 << i).sum())
+                .map(|last| (0..SPLITS).filter(|&i| !wasteful(last, SPLIT_TURNS[i])).map(|i| 1 << i).sum())
                 .collect(),
             split_pairs,
             apart,
             ways,
-            near: Near::new(turns, &PAIRING_TURNS, FIRST_WIDE, effort.near, effort.slot_bits),
-            effort,
+            near: Near::new(turns, &PAIRING_TURNS, FIRST_WIDE, FIRST_NEAR),
         };
-        solver.fill_side(&home);
-        solver.fill_split(&home);
+        solver.fill_side();
+        solver.fill_split();
         solver
     }
 
-    pub fn improve(&mut self, turns: &Turns, effort: Effort) {
-        if effort.near > self.effort.near {
-            self.near = Near::new(turns, &PAIRING_TURNS, FIRST_WIDE, effort.near, effort.slot_bits);
-            self.effort = effort;
+    pub fn improve(&mut self, turns: &Turns) {
+        if self.near.slots.depth < FULL_NEAR.depth {
+            self.near = Near::new(turns, &PAIRING_TURNS, FIRST_WIDE, FULL_NEAR);
         }
-    }
-
-    fn slid(&self, mask: u32, turn: usize) -> u32 {
-        let s = &self.slide[turn];
-        s[0][(mask & 255) as usize] | s[1][(mask >> 8 & 255) as usize] | s[2][(mask >> 16) as usize]
     }
 
     fn side_id(&self, mask: u32) -> usize {
         (self.low[(mask & 4095) as usize] + self.high[(mask >> 12) as usize]) as usize
     }
 
-    fn fill_side(&mut self, home: &Cube) {
-        let goal = mask(&home.centers, |c| c % 3 == SIDE);
-        let mut dist = vec![UNSEEN; 735_471];
+    fn fill_side(&mut self) {
+        let goal = mask(&Cube::solved().centers, |c| c % 3 == SIDE);
+        let mut dist = vec![UNSEEN; choose(24, 8)];
         dist[self.side_id(goal)] = 0;
         let mut edge = vec![goal];
         for depth in 1..=SIDE_DEPTH {
@@ -326,7 +290,7 @@ impl FourSolver {
                 for face in 0..9 {
                     let mut to = from;
                     for _ in 0..3 {
-                        to = self.slid(to, 3 * face);
+                        to = self.slides[3 * face].moved(to);
                         let id = self.side_id(to);
                         if dist[id] == UNSEEN {
                             dist[id] = depth;
@@ -348,7 +312,7 @@ impl FourSolver {
         self.split_index[squeezed as usize] as usize * 2 + odd as usize
     }
 
-    fn fill_split(&mut self, home: &Cube) {
+    fn fill_split(&mut self) {
         let choices = subsets(16, 8);
         self.split_index = vec![0; 1 << 16];
         for (i, &c) in choices.iter().enumerate() {
@@ -359,11 +323,11 @@ impl FourSolver {
             .map(|id| {
                 SPLIT_TURNS.map(|t| {
                     let quarter = t >= FACE_TURNS && t % 3 != 1;
-                    self.split_id(self.slid(spread(choices[id / 2]), t), (id % 2 == 1) ^ quarter) as u16
+                    self.split_id(self.slides[t].moved(spread(choices[id / 2])), (id % 2 == 1) ^ quarter) as u16
                 })
             })
             .collect();
-        let goal = self.split_id(mask(&home.centers, |c| c % 3 == 0), false);
+        let goal = self.split_id(mask(&Cube::solved().centers, |c| c % 3 == 0), false);
         self.split = distances(self.split_turns.len(), &[goal], UNSEEN - 1, |id, see| {
             for &to in &self.split_turns[id] {
                 see(to as usize);
@@ -385,55 +349,51 @@ impl FourSolver {
         center_id(std::array::from_fn(|a| self.side_turns[a][s[a]][turn] as usize), centers & 1 ^ (turn >= FIRST_WIDE) as usize)
     }
 
-    fn sides(&self, centers: u32, wide_odd: bool, left: usize, path: &mut Vec<u8>, out: &mut Vec<Vec<u8>>, most: usize) {
+    fn sides(&self, centers: u32, left: usize, path: &mut Vec<u8>, out: &mut Vec<Vec<u8>>) {
         if left == 0 {
             out.push(path.clone());
             return;
         }
         for t in 0..TURNS {
-            if out.len() >= most || path.last().is_some_and(|&b| wasteful(b as usize, t)) {
+            if out.len() >= FIRST_PATHS || path.last().is_some_and(|&b| wasteful(b as usize, t)) {
                 continue;
             }
-            let to = self.slid(centers, t);
+            let to = self.slides[t].moved(centers);
             if self.side[self.side_id(to)] as usize >= left {
                 continue;
             }
             path.push(t as u8);
-            self.sides(to, wide_odd, left - 1, path, out, most);
+            self.sides(to, left - 1, path, out);
             path.pop();
         }
     }
 
     fn roots(&self, turns: &Turns, cube: &Cube) -> Vec<Root> {
-        let mut sided: Vec<(Cube, Cube, Vec<u8>, usize)> = Vec::new();
+        let mut heads = Vec::new();
         for way in &self.ways {
             let seen = cube.relabelled(way);
             let side = mask(&seen.centers, |c| c % 3 == SIDE);
-            let least = self.side[self.side_id(side)] as usize;
-            let mut out = Vec::new();
-            for left in least.. {
-                self.sides(side, false, left, &mut Vec::new(), &mut out, self.effort.first);
-                if out.len() >= self.effort.first {
+            let mut paths = Vec::new();
+            for left in self.side[self.side_id(side)] as usize.. {
+                self.sides(side, left, &mut Vec::new(), &mut paths);
+                if paths.len() >= FIRST_PATHS {
                     break;
                 }
             }
-            for path in out {
+            heads.extend(paths.into_iter().map(|path| {
                 let now = turns.play(seen, &path);
-                let (m, o) = (mask(&now.centers, |c| c % 3 == 0), odd(&now.wings));
-                let total = path.len() + self.split[self.split_id(m, o)] as usize;
-                sided.push((seen, now, path, total));
-            }
+                let split = self.split_id(mask(&now.centers, |c| c % 3 == 0), odd(&now.wings));
+                Head { seen, split, pairs: pairs_of(&now.wings), least: path.len() + self.split[split] as usize, path }
+            }));
         }
-        let least = sided.iter().map(|s| s.3).min().unwrap();
         let mut out = Vec::new();
         let mut known = HashSet::new();
-        'more: for total in least.. {
-            for (seen, now, path, _) in sided.iter().filter(|s| s.3 <= total) {
-                let mut split = Split { solver: self, path: path.clone(), found: Vec::new() };
-                let at = self.split_id(mask(&now.centers, |c| c % 3 == 0), odd(&now.wings));
-                split.search(at, &pairs_of(&now.wings), total - path.len());
+        for total in heads.iter().map(|h| h.least).min().unwrap().. {
+            for head in heads.iter().filter(|h| h.least <= total) {
+                let mut split = Split { solver: self, path: head.path.clone(), found: Vec::new() };
+                split.search(head.split, &head.pairs, total - head.path.len());
                 for (path, spin) in split.found {
-                    let cube = turns.spin(&turns.play(*seen, &path), spin);
+                    let cube = turns.spin(&turns.play(head.seen, &path), spin);
                     let half = |k| -> [u8; 12] { std::array::from_fn(|e| cube.wings[2 * e + k] / 2) };
                     if odd(&half(0)) == odd(&half(1)) {
                         let (at, centers) = (matching(&cube.wings), self.centers_of(&cube));
@@ -443,15 +403,12 @@ impl FourSolver {
                         }
                     }
                 }
-                if out.len() >= self.effort.roots {
-                    break 'more;
+                if out.len() >= ROOTS {
+                    return out;
                 }
             }
-            if out.len() >= self.effort.roots {
-                break;
-            }
         }
-        out
+        unreachable!()
     }
 
     fn centers_of(&self, cube: &Cube) -> usize {
@@ -462,19 +419,16 @@ impl FourSolver {
         )
     }
 
-    fn tails(&self, at: &Match, centers: usize, last: usize, left: u8, path: &mut Vec<u8>, out: &mut Vec<Vec<u8>>, most: usize) {
+    fn tail(&self, at: &Match, centers: usize, last: usize, left: u8, path: &mut Vec<u8>) -> bool {
         if left == 0 {
-            if *at == MATCHED {
-                out.push(path.clone());
-            }
-            return;
+            return *at == MATCHED;
         }
         let left = left - 1;
-        let mut names = [0; ALL_TURNS];
-        let mut nexts = [0; ALL_TURNS];
+        let mut names = [0; PAIRINGS];
+        let mut nexts = [0; PAIRINGS];
         let mut open = 0u32;
         let probing = left <= self.near.slots.depth;
-        for i in 0..ALL_TURNS {
+        for i in 0..PAIRINGS {
             if last < TURNS && wasteful(last, PAIRING_TURNS[i]) {
                 continue;
             }
@@ -509,66 +463,36 @@ impl FourSolver {
             }
             let turn = PAIRING_TURNS[i];
             path.push(turn as u8);
-            self.tails(&self.near.turned(at, i), nexts[i], turn, left, path, out, most);
-            path.pop();
-            if out.len() >= most {
-                return;
+            if self.tail(&self.near.turned(at, i), nexts[i], turn, left, path) {
+                return true;
             }
+            path.pop();
         }
+        false
     }
 
-    pub fn reductions(&self, turns: &Turns, cube: &Cube) -> Vec<Reduction> {
+    fn reduce(&self, turns: &Turns, cube: &Cube) -> (Root, Vec<u8>) {
         let mut roots = self.roots(turns, cube);
         roots.sort_by_key(|r| std::cmp::Reverse(r.path.len()));
-        let mut found: Vec<Reduction> = Vec::new();
-        let mut known: HashSet<(Places, Places)> = HashSet::new();
+        let mut tail = Vec::new();
         for total in roots.iter().map(|r| r.least).min().unwrap().. {
-            for root in roots.iter().filter(|r| r.least <= total) {
-                let mut out: Vec<Vec<u8>> = Vec::new();
-                self.tails(
-                    &root.at,
-                    root.centers,
-                    TURNS,
-                    (total - root.path.len()) as u8,
-                    &mut Vec::new(),
-                    &mut out,
-                    self.effort.candidates,
-                );
-                for tail in out {
-                    let done = turns.play(root.cube, &tail);
-                    if known.insert((done.corners, done.wings)) {
-                        found.push(Reduction { cube: done, head: root.path.clone(), spin: root.spin, tail });
-                    }
-                }
-                if found.len() >= self.effort.candidates {
-                    return found;
-                }
+            let reduced =
+                |r: &Root| r.least <= total && self.tail(&r.at, r.centers, TURNS, (total - r.path.len()) as u8, &mut tail);
+            if let Some(i) = roots.iter().position(reduced) {
+                return (roots.swap_remove(i), tail);
             }
         }
-        found
+        unreachable!()
     }
 
     pub fn solve(&self, turns: &Turns, three: &ThreeSolver, cube: &Cube) -> Vec<u8> {
-        let reduced = self.reductions(turns, cube);
-        let starts: Vec<Start> = reduced
-            .iter()
-            .map(|r| {
-                let cube = &r.cube;
-                let flat = turns
-                    .rotation
-                    .iter()
-                    .map(|r| cube.relabelled(r))
-                    .find(|c| (0..24).all(|i| c.centers[i] as usize / 4 == i / 4))
-                    .unwrap();
-                Start { cube: flat, cost: r.length() }
-            })
-            .collect();
-        let end = three.solve(turns, &starts, self.effort.budget, None);
-        let Reduction { head, spin, tail, .. } = &reduced[end.start];
-        let mut path = head.clone();
-        path.extend(turns.unspin(tail, *spin));
-        path.extend(turns.unspin(&end.turns, *spin));
-        path
+        let (Root { cube, path: mut head, spin, .. }, mut tail) = self.reduce(turns, cube);
+        let reduced = turns.play(cube, &tail);
+        let held = |c: &Cube| (0..24).all(|i| c.centers[i] as usize / 4 == i / 4);
+        let flat = turns.rotation.iter().map(|r| reduced.relabelled(r)).find(held).unwrap();
+        tail.extend(three.solve(turns, &flat, LAST_BUDGET, None));
+        head.extend(turns.unspin(&tail, spin));
+        head
     }
 
     pub fn random_state(rng: &mut impl Random) -> Cube {

@@ -1,11 +1,11 @@
 use crate::cube::{Cube, Turns, axis, name, undo};
-use crate::cube4::{Effort, FourSolver};
+use crate::cube4::FourSolver;
 use crate::event::Event;
 use crate::octahedron::Octahedron;
 use crate::random::Random;
 use crate::small::Small;
 use crate::square1::{self, Square1};
-use crate::three::{self, Start, ThreeSolver};
+use crate::three::{self, ThreeSolver};
 use crate::walk::{big_cube, clock, megaminx};
 
 const RW: usize = 21;
@@ -94,8 +94,7 @@ impl Scrambler {
     pub fn reach_three(&mut self, state: &Cube, before: &Orientation) -> Vec<u8> {
         let Self { turns, three, large, .. } = self;
         let three = readied(three, turns, *large);
-        let start = [Start { cube: *state, cost: 0 }];
-        let path = backwards(&three.solve(turns, &start, 0, before.first_axis()).turns);
+        let path = backwards(&three.solve(turns, state, 0, before.first_axis()));
         let reached = turns.play(Cube::solved(), &path);
         assert!(reached.corners == state.corners && reached.wings == state.wings);
         path
@@ -103,12 +102,12 @@ impl Scrambler {
 
     #[doc(hidden)]
     pub fn reach_four(&mut self, state: &Cube) -> Vec<u8> {
-        let Self { turns, three, four, large, .. } = self;
-        let three = readied(three, turns, *large);
+        let Self { turns, three, four, .. } = self;
+        let three = readied(three, turns, false);
         let four = match four {
-            None => four.insert(FourSolver::new(turns, Effort::QUICK)),
+            None => four.insert(FourSolver::new(turns)),
             Some(four) => {
-                four.improve(turns, Effort::FULL);
+                four.improve(turns);
                 four
             }
         };

@@ -47,9 +47,9 @@ impl Search<'_> {
 }
 
 impl Small {
-    fn new(names: &[&str], amounts: &[&str], colours: [Places; 2], turns: Vec<Places>, nearest: usize) -> Self {
+    fn new(names: &[&str], amounts: &[&str], parts: [(Places, Vec<Places>); 2], nearest: usize) -> Self {
         Self {
-            parts: colours.map(|solved| Walk::new(solved, &turns, |s| s)),
+            parts: parts.map(|(solved, turns)| Walk::new(solved, &turns, |s| s)),
             names: names.iter().flat_map(|n| amounts.iter().map(move |a| format!("{n}{a}"))).collect(),
             amounts: amounts.len(),
             nearest,
@@ -59,8 +59,8 @@ impl Small {
     pub fn two(turns: &Turns) -> Self {
         let piece = std::array::from_fn(|p| p as u8 / 3);
         let twist = std::array::from_fn(|p| p as u8 % 3);
-        let list = (0..9).map(|t| turns.turn[t].corners).collect();
-        Self::new(&["U", "R", "F"], &["", "2", "'"], [piece, twist], list, 4)
+        let list: Vec<Places> = (0..9).map(|t| turns.turn[t].corners).collect();
+        Self::new(&["U", "R", "F"], &["", "2", "'"], [(piece, list.clone()), (twist, list)], 4)
     }
 
     pub fn pyraminx() -> Self {
@@ -81,7 +81,7 @@ impl Small {
         }
         let edges = std::array::from_fn(|p| if p < 12 { p as u8 } else { 0 });
         let twists = std::array::from_fn(|p| if p < 12 { 0 } else { p as u8 % 3 });
-        Self::new(&["U", "L", "R", "B"], &["", "'"], [edges, twists], turns, 6)
+        Self::new(&["U", "L", "R", "B"], &["", "'"], [(edges, turns.clone()), (twists, turns)], 6)
     }
 
     pub fn skewb() -> Self {
@@ -109,10 +109,7 @@ impl Small {
             .collect();
         let both = |part: usize| turns.iter().flat_map(move |t| [t[part], compose(&t[part], &t[part])]).collect::<Vec<_>>();
         let solved = std::array::from_fn(|p| p as u8);
-        Self {
-            parts: [Walk::new(solved, &both(0), |s| s), Walk::new(solved, &both(1), |s| s)],
-            ..Self::new(&["R", "U", "L", "B"], &["", "'"], [[0; 24]; 2], Vec::new(), 7)
-        }
+        Self::new(&["R", "U", "L", "B"], &["", "'"], [(solved, both(0)), (solved, both(1))], 7)
     }
 
     pub fn random_state(&self, rng: &mut impl Random) -> State {

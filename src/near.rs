@@ -1,5 +1,5 @@
 use crate::cube::{Cube, F, Places, Turns, compose, inverse, mirror};
-use crate::tables::{HALF, Names, Slots, least, mix};
+use crate::tables::{LANES, Names, Size, Slots, least, mix};
 
 pub type Match = [u8; 16];
 pub const MATCHED: Match = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
@@ -12,7 +12,7 @@ pub struct Near {
 }
 
 impl Near {
-    pub fn new(turns: &Turns, list: &[usize], first_wide: usize, depth: u8, bits: u32) -> Self {
+    pub fn new(turns: &Turns, list: &[usize], first_wide: usize, size: Size) -> Self {
         let split = |k: usize| -> Vec<Match> {
             list.iter()
                 .map(|&t| {
@@ -29,8 +29,8 @@ impl Near {
             .filter(|r: &&Cube| r.centers[4 * F] / 4 % 3 == F as u8)
             .flat_map(|r| [r.wings, compose(&flat, &r.wings)])
             .collect();
-        assert_eq!(views.len(), 2 * HALF);
-        let mut names = Box::new([[0; HALF]; 192]);
+        assert_eq!(views.len(), 2 * LANES);
+        let mut names = Box::new([[0; LANES]; 192]);
         for k in 0..12 {
             for v in 0..12 {
                 for (i, view) in views.iter().enumerate() {
@@ -42,8 +42,8 @@ impl Near {
                 }
             }
         }
-        let mut near = Self { names, slots: Slots::new(0, 1), turn_even: split(0), turn_odd: split(1) };
-        let mut slots = Slots::new(depth, bits);
+        let mut near = Self { names, slots: Slots::new(Size { depth: 0, bits: 1 }), turn_even: split(0), turn_odd: split(1) };
+        let mut slots = Slots::new(size);
         let step = |(from, odd): (Match, bool), i: usize| (near.turned(&from, i), odd ^ (i >= first_wide));
         slots.fill((MATCHED, false), list.len(), |(m, odd)| near.name(&m, odd), step);
         near.slots = slots;
@@ -62,10 +62,10 @@ impl Near {
 
     #[inline]
     pub fn name(&self, m: &Match, odd: bool) -> u32 {
-        let mut all = [0u64; HALF];
+        let mut all = [0u64; LANES];
         for k in 0..12 {
             let row = &self.names[k * 16 + (m[k] & 15) as usize];
-            for i in 0..HALF {
+            for i in 0..LANES {
                 all[i] ^= row[i];
             }
         }

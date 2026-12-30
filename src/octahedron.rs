@@ -1,7 +1,7 @@
-use crate::cube::odd;
+use crate::cube::{compose, inverse, odd};
 use crate::random::Random;
 use crate::small::third_turn;
-use crate::tables::{Slots, UNSEEN, Walk, distances, follow, rank_subset, subsets};
+use crate::tables::{Size, Slots, UNSEEN, Walk, distances, rank_subset, subsets};
 
 pub const NAMES: [&str; 8] = ["U", "F", "BR", "BL", "R", "L", "B", "D"];
 const NORMALS: [Point; 8] = [[-1, 1, 1], [1, -1, 1], [1, 1, -1], [-1, -1, -1], [1, 1, 1], [-1, -1, 1], [-1, 1, -1], [1, -1, -1]];
@@ -10,6 +10,13 @@ const SPOTS: usize = 72;
 const TIP: usize = 0;
 pub const EDGE: usize = 24;
 const CENTER: usize = 48;
+const MIDDLE: [usize; 10] = [0, 1, 8, 9, 10, 11, 12, 13, 14, 15];
+const SIXES: usize = 924;
+const LAST: usize = 8;
+const NEAR: Size = Size { depth: 10, bits: 21 };
+const ROOTS: usize = 300;
+const FAR: usize = 7;
+const SPARE: usize = 2;
 
 type Point = [i32; 3];
 pub type State = [u8; SPOTS];
@@ -56,16 +63,8 @@ fn all_turns() -> [State; TURNS] {
             out
         })
         .collect();
-    std::array::from_fn(|t| if t % 2 == 0 { once[t / 2] } else { follow(&once[t / 2], &once[t / 2]) })
+    std::array::from_fn(|t| if t % 2 == 0 { once[t / 2] } else { compose(&once[t / 2], &once[t / 2]) })
 }
-const MIDDLE: [usize; 10] = [0, 1, 8, 9, 10, 11, 12, 13, 14, 15];
-const SIXES: usize = 924;
-const LAST: usize = 8;
-const NEAR: u8 = 10;
-const NEAR_BITS: u32 = 21;
-const ROOTS: usize = 300;
-const FAR: usize = 7;
-const SPARE: usize = 2;
 
 fn part_of(state: &State, from: usize) -> Dozen {
     std::array::from_fn(|i| state[from + i] - from as u8)
@@ -86,7 +85,7 @@ fn cycled(edges: Dozen, group: &[u8; 13], groups: std::ops::Range<u8>) -> Dozen 
     out
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 struct Middle {
     centers: u16,
     edges: u16,
@@ -127,7 +126,7 @@ impl Octahedron {
         let view_turns = views
             .iter()
             .map(|(view, back)| {
-                let seen = |t: &State| follow(&follow(view, t), back);
+                let seen = |t: &State| compose(&compose(view, t), back);
                 turns.iter().map(|t| turns.iter().position(|u| *u == seen(t)).unwrap() as u8).collect()
             })
             .collect();
@@ -166,7 +165,7 @@ impl Octahedron {
                 see(*a as usize * SIXES + *b as usize);
             }
         });
-        let mut near = Slots::new(NEAR, NEAR_BITS);
+        let mut near = Slots::new(NEAR);
         let wide = edges.size() as u32;
         near.fill(
             (0u16, 0u16),
@@ -233,7 +232,7 @@ impl Octahedron {
             .views
             .iter()
             .map(|(view, back)| {
-                let seen = follow(&follow(back, state), view);
+                let seen = compose(&compose(back, state), view);
                 let centers = only_last(part_of(&seen, CENTER + 12).map(|c| c / 3));
                 let edges = cycled(part_of(&seen, EDGE), &self.edge_group, 3..4);
                 (seen, self.first_centers.ids[&centers] as usize, self.first_edges.ids[&edges] as usize)
@@ -243,7 +242,7 @@ impl Octahedron {
         for length in 0.. {
             for (view, (seen, centers, edges)) in starts.iter().enumerate() {
                 self.first(*centers, *edges, length, &mut Vec::new(), &mut |path| {
-                    let state = path.iter().fold(*seen, |s, &t| follow(&s, &self.turns[t as usize]));
+                    let state = path.iter().fold(*seen, |s, &t| compose(&s, &self.turns[t as usize]));
                     out.push(Root { view, state, path: path.to_vec(), at: self.middle_of(&state) });
                 });
             }
@@ -314,7 +313,7 @@ impl Octahedron {
                 if self.middle_left(&root.at) > left || !self.middle(&root.at, left, &mut path) {
                     continue;
                 }
-                let turned = path[root.path.len()..].iter().fold(root.state, |s, &t| follow(&s, &self.turns[t as usize]));
+                let turned = path[root.path.len()..].iter().fold(root.state, |s, &t| compose(&s, &self.turns[t as usize]));
                 self.finish(&turned, &mut path);
                 let names = &self.view_turns[root.view];
                 let out: Vec<u8> = tidy(&path).iter().rev().map(|&t| names[t as usize ^ 1]).collect();
@@ -326,7 +325,7 @@ impl Octahedron {
     }
 
     pub fn play(&self, path: &[u8]) -> State {
-        path.iter().fold(std::array::from_fn(|i| i as u8), |s, &t| follow(&s, &self.turns[t as usize]))
+        path.iter().fold(std::array::from_fn(|i| i as u8), |s, &t| compose(&s, &self.turns[t as usize]))
     }
 
     pub fn near_solved(&self, state: &State) -> bool {
@@ -428,7 +427,7 @@ fn views() -> Vec<(State, State)> {
     let mut i = 0;
     while i < all.len() {
         for turn in [&spin, &tilt] {
-            let next = follow(&all[i], turn);
+            let next = compose(&all[i], turn);
             if all.iter().all(|v| v[0] / 3 != next[0] / 3) {
                 all.push(next);
             }
@@ -436,13 +435,5 @@ fn views() -> Vec<(State, State)> {
         i += 1;
     }
     assert_eq!(all.len(), 8);
-    all.into_iter()
-        .map(|view| {
-            let mut back = view;
-            for (i, &to) in view.iter().enumerate() {
-                back[to as usize] = i as u8;
-            }
-            (view, back)
-        })
-        .collect()
+    all.into_iter().map(|view| (view, inverse(&view))).collect()
 }

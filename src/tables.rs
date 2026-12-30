@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use crate::cube::compose;
+
 pub const UNSEEN: u8 = 255;
 
 pub fn distances(size: usize, goals: &[usize], limit: u8, neighbours: impl Fn(usize, &mut dyn FnMut(usize))) -> Vec<u8> {
@@ -110,14 +112,24 @@ impl Folded {
     }
 }
 
+pub struct Slide([[u32; 256]; 3]);
+
+impl Slide {
+    pub fn new(to: impl Fn(usize) -> usize) -> Self {
+        Self(std::array::from_fn(|part| {
+            std::array::from_fn(|bits| (0..8).filter(|i| bits >> i & 1 == 1).map(|i| 1 << to(8 * part + i)).sum())
+        }))
+    }
+
+    #[inline]
+    pub fn moved(&self, set: u32) -> u32 {
+        let [low, middle, high] = &self.0;
+        low[(set & 255) as usize] | middle[(set >> 8 & 255) as usize] | high[(set >> 16) as usize]
+    }
+}
+
 pub fn product_with_24<const T: usize>(rows: &[[u16; T]], columns: &[[u16; T]]) -> Vec<u8> {
-    let slide: Vec<[[u32; 256]; 3]> = (0..T)
-        .map(|t| {
-            std::array::from_fn(|part| {
-                std::array::from_fn(|bits| (0..8).filter(|i| bits >> i & 1 == 1).map(|i| 1 << columns[8 * part + i][t]).sum())
-            })
-        })
-        .collect();
+    let slides: Vec<Slide> = (0..T).map(|t| Slide::new(|from| columns[from][t] as usize)).collect();
     let mut dist = vec![UNSEEN; rows.len() * 24];
     let mut seen = vec![0u32; rows.len()];
     let mut now = vec![0u32; rows.len()];
@@ -125,8 +137,8 @@ pub fn product_with_24<const T: usize>(rows: &[[u16; T]], columns: &[[u16; T]]) 
     for depth in 1.. {
         let mut next = vec![0u32; rows.len()];
         for (row, &at) in rows.iter().zip(&now).filter(|(_, at)| **at != 0) {
-            for (s, &to) in slide.iter().zip(row) {
-                next[to as usize] |= s[0][(at & 255) as usize] | s[1][(at >> 8 & 255) as usize] | s[2][(at >> 16) as usize];
+            for (slide, &to) in slides.iter().zip(row) {
+                next[to as usize] |= slide.moved(at);
             }
         }
         let mut any = false;
@@ -187,6 +199,12 @@ pub fn order_at<const N: usize>(mut rank: usize) -> [u8; N] {
     out
 }
 
+#[derive(Clone, Copy)]
+pub struct Size {
+    pub depth: u8,
+    pub bits: u32,
+}
+
 pub struct Slots {
     slots: Vec<u16>,
     shift: u32,
@@ -194,7 +212,7 @@ pub struct Slots {
 }
 
 impl Slots {
-    pub fn new(depth: u8, bits: u32) -> Self {
+    pub fn new(Size { depth, bits }: Size) -> Self {
         Self { slots: vec![0; 1 << bits], shift: 32 - bits, depth }
     }
 
@@ -262,8 +280,8 @@ pub fn mix(n: u64) -> u64 {
     z ^ (z >> 31)
 }
 
-pub const HALF: usize = 8;
-pub type Names = [u64; HALF];
+pub const LANES: usize = 8;
+pub type Names = [u64; LANES];
 
 pub fn pack(names: impl Fn(usize) -> u32) -> Names {
     std::array::from_fn(|i| names(2 * i) as u64 | (names(2 * i + 1) as u64) << 32)
@@ -272,10 +290,6 @@ pub fn pack(names: impl Fn(usize) -> u32) -> Names {
 #[inline]
 pub fn least(names: Names) -> u32 {
     names.iter().map(|&n| (n as u32).min((n >> 32) as u32)).min().unwrap()
-}
-
-pub fn follow<const N: usize>(a: &[u8; N], turn: &[u8; N]) -> [u8; N] {
-    std::array::from_fn(|i| a[turn[i] as usize])
 }
 
 pub struct Walk<const N: usize> {
@@ -294,7 +308,7 @@ impl<const N: usize> Walk<N> {
         while to.len() < all.len() {
             let from = to.len();
             let one = |turn| {
-                let next = seen_as(follow(&all[from], turn));
+                let next = seen_as(compose(&all[from], turn));
                 *ids.entry(next).or_insert_with(|| {
                     all.push(next);
                     left.push(left[from] + 1);

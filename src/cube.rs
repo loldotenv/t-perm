@@ -99,12 +99,12 @@ impl Facelets {
     }
 }
 
-pub fn compose(a: &Places, b: &Places) -> Places {
+pub fn compose<const N: usize>(a: &[u8; N], b: &[u8; N]) -> [u8; N] {
     b.map(|from| a[from as usize])
 }
 
-pub fn inverse(a: &Places) -> Places {
-    let mut out = [0; 24];
+pub fn inverse<const N: usize>(a: &[u8; N]) -> [u8; N] {
+    let mut out = [0; N];
     for (i, &v) in a.iter().enumerate() {
         out[v as usize] = i as u8;
     }
@@ -172,11 +172,6 @@ pub fn random_corners(rng: &mut impl Random) -> Places {
         twists[7] += 3 - twists[i];
     }
     std::array::from_fn(|i| 3 * pieces[i / 3] + (twists[i / 3] + i as u8 % 3) % 3)
-}
-
-pub struct Turn {
-    pub name: &'static str,
-    pub cube: Cube,
 }
 
 pub const FACE_TURNS: usize = 18;

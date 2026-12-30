@@ -2,16 +2,17 @@ use std::collections::{HashMap, HashSet};
 
 use crate::cube::odd;
 use crate::random::Random;
-use crate::tables::{Slots, order_at, rank_order};
+use crate::tables::{Size, Slots, order_at, rank_order};
 
 pub const SOLVED: Pieces = [0, 0, 1, 2, 2, 3, 4, 4, 5, 6, 6, 7, 8, 9, 9, 10, 11, 11, 12, 13, 13, 14, 15, 15];
 const ORDERS: usize = 40320;
 const STEPS: usize = 32;
-pub const FULL_NEAR: (u8, u32) = (5, 20);
-pub const LARGE_NEAR: (u8, u32) = (6, 23);
+pub const FULL_NEAR: Size = Size { depth: 5, bits: 20 };
+pub const LARGE_NEAR: Size = Size { depth: 6, bits: 23 };
 const MOST: usize = 13;
 const LONGEST_FINISH: usize = 7;
 const LONGEST_START: usize = 6;
+const FIRST_BUDGET: usize = 5_000;
 const NEAREST: usize = 11;
 
 pub type Pieces = [u8; 24];
@@ -162,11 +163,16 @@ struct Search<'a> {
     squares: Vec<Square>,
     whole: Vec<Turn>,
     order: Vec<u8>,
+    budget: usize,
 }
 
 impl Search<'_> {
     fn first(&mut self, shape: usize, odd: bool, left: usize, finish: usize) -> bool {
         let s = self.puzzle;
+        if self.budget == 0 {
+            return false;
+        }
+        self.budget -= 1;
         if left == 0 {
             let pieces = self.turns.iter().fold(self.start, |p, &t| cut(&turned(&p, t)));
             let from = square_of(&pieces);
@@ -235,7 +241,7 @@ impl Search<'_> {
 }
 
 impl Square1 {
-    pub fn new((depth, bits): (u8, u32)) -> Self {
+    pub fn new(size: Size) -> Self {
         let shapes = all_shapes();
         let ids: HashMap<u32, usize> = shapes.iter().enumerate().map(|(i, &s)| (s, i)).collect();
         let good = {
@@ -326,10 +332,10 @@ impl Square1 {
             edges,
             corner_view,
             spun,
-            near: Slots::new(0, 1),
+            near: Slots::new(Size { depth: 0, bits: 1 }),
             around_solved: HashSet::new(),
         };
-        let mut near = Slots::new(depth, bits);
+        let mut near = Slots::new(size);
         near.fill(
             Square { corners: 0, edges: 0 },
             STEPS,
@@ -415,14 +421,22 @@ impl Square1 {
         let from = self.ids[&shape(&state.pieces)];
         let parity = odd(&in_order(&state.pieces));
         let order = (0..64).map(|_| rng.below(144) as u8).collect();
-        let mut search =
-            Search { puzzle: self, start: state.pieces, turns: Vec::new(), squares: Vec::new(), whole: Vec::new(), order };
+        let mut search = Search {
+            puzzle: self,
+            start: state.pieces,
+            turns: Vec::new(),
+            squares: Vec::new(),
+            whole: Vec::new(),
+            order,
+            budget: 0,
+        };
         let least = self.left[from][parity as usize] as usize;
         let odd_cuts = |n: usize| (n + state.cut as usize) % 2;
         let found = (0..).any(|more| {
             let most = MOST - odd_cuts(MOST) + 2 * more;
             (least..=(least + 1).max(LONGEST_START) + more).any(|left| {
                 let room = (most - left).min(LONGEST_FINISH + more);
+                search.budget = FIRST_BUDGET << more.min(20);
                 search.first(from, parity, left, room - odd_cuts(left + room))
             })
         });

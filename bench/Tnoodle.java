@@ -1,4 +1,5 @@
 import java.security.SecureRandom;
+import java.util.Locale;
 import org.worldcubeassociation.tnoodle.scrambles.Puzzle;
 import org.worldcubeassociation.tnoodle.scrambles.PuzzleRegistry;
 
@@ -40,6 +41,7 @@ public class Tnoodle {
         }
         double each = since(started) / made;
         System.out.printf(
+            Locale.ROOT,
             "{\"library\":\"tnoodle\",\"event\":\"%s\",\"first\":%f,\"each\":%f,\"slowest\":%f,\"made\":%d,\"turns\":%f,\"sample\":\"%s\"}%n",
             event, first, each, slowest, made, turns / made, sample.replace("\n", "\\n"));
     }

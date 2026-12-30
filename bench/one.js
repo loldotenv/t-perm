@@ -3,6 +3,8 @@ import { performance } from "node:perf_hooks";
 
 const [library, event, count, limit] = process.argv.slice(2);
 
+const RUNS = { 1: "cold", 5000: "long" };
+
 const CSTIMER = {
     333: ["333"], 222: ["222so"], 444: ["444wca"], 555: ["555wca", 60], 666: ["666wca", 80], 777: ["777wca", 100],
     clock: ["clkwca"], minx: ["mgmp", 70], pyram: ["pyrso", 10], skewb: ["skbso"], sq1: ["sqrs"], fto: ["ftoso"],
@@ -53,5 +55,5 @@ while (made < Number(count) && performance.now() - started < Number(limit)) {
     made += 1;
 }
 const each = (performance.now() - started) / made;
-console.log(JSON.stringify({ library, event, first, each, slowest, made, turns: turns / made, cold: count === "1", sample }));
+console.log(JSON.stringify({ library, event, first, each, slowest, made, turns: turns / made, run: RUNS[count] ?? "usual", sample }));
 process.exit(0);

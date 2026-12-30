@@ -1,32 +1,20 @@
 use crate::cube::{Cube, FACE_TURNS, Places, Turns, axis, compose, inverse, mirror, odd, random_corners, undo, wasteful};
 use crate::random::Random;
-use crate::tables::{Folded, Names, Slots, least, mix, order_at, pack, product_with_24, rank_order, rank_subset, subsets};
+use crate::tables::{Folded, Names, Size, Slots, least, mix, order_at, pack, product_with_24, rank_order, rank_subset, subsets};
 
 const SQUARE_TURNS: [usize; 10] = [0, 1, 2, 9, 10, 11, 4, 7, 13, 16];
 const LONGEST_FINISH: usize = 11;
 const LONGEST: usize = 21;
-const FIRST_NEAR: (u8, u32) = (6, 18);
-pub const FULL_NEAR: [(u8, u32); 2] = [(7, 21), (7, 21)];
-pub const LARGE_NEAR: [(u8, u32); 2] = [(8, 24), (8, 23)];
-
-pub struct Start {
-    pub cube: Cube,
-    pub cost: usize,
-}
+const FIRST_NEAR: Size = Size { depth: 6, bits: 18 };
+pub const FULL_NEAR: [Size; 2] = [Size { depth: 7, bits: 21 }, Size { depth: 7, bits: 21 }];
+pub const LARGE_NEAR: [Size; 2] = [Size { depth: 8, bits: 24 }, Size { depth: 8, bits: 23 }];
 
 struct View {
     corners: Places,
     edges: Places,
-    start: usize,
     axis: usize,
     backwards: bool,
-    cost: usize,
     barred: Option<usize>,
-}
-
-pub struct Solution {
-    pub start: usize,
-    pub turns: Vec<u8>,
 }
 
 pub struct ThreeSolver {
@@ -174,9 +162,9 @@ impl Search<'_> {
         let head = self.path.len();
         let from = self.solver.square_distance(c, e, m);
         let open = (0..10).filter(|&i| !self.pointless(SQUARE_TURNS[i])).map(|i| 1 << i).sum();
-        let Some(room) = self.best.checked_sub(self.view.cost + head + 1) else { return };
+        let Some(room) = self.best.checked_sub(head + 1) else { return };
         if (from..=room.min(LONGEST_FINISH)).any(|left| self.square(c, e, m, left, open)) {
-            self.best = self.view.cost + self.path.len();
+            self.best = self.path.len();
             self.found = Some(self.path.clone());
             self.path.truncate(head);
             self.budget = self.budget.min(self.extra);
@@ -308,8 +296,8 @@ impl ThreeSolver {
             flip_names,
             slice_names,
             solved_slice,
-            near: Slots::new(0, 1),
-            near_square: Slots::new(0, 1),
+            near: Slots::new(Size { depth: 0, bits: 1 }),
+            near_square: Slots::new(Size { depth: 0, bits: 1 }),
             square_open: SQUARE_TURNS.map(|before| (0..10).filter(|&i| !wasteful(before, SQUARE_TURNS[i])).map(|i| 1 << i).sum()),
             twist_slice,
             flip_slice,
@@ -326,8 +314,8 @@ impl ThreeSolver {
         solver
     }
 
-    pub fn improve(&mut self, [first, second]: [(u8, u32); 2]) {
-        if self.near.depth < first.0 {
+    pub fn improve(&mut self, [first, second]: [Size; 2]) {
+        if self.near.depth < first.depth {
             self.reach([first, second]);
         }
     }
@@ -337,8 +325,8 @@ impl ThreeSolver {
         self.near.left(self.name(a, b, c)) as usize
     }
 
-    fn reach(&mut self, [(depth, bits), second]: [(u8, u32); 2]) {
-        let mut near = Slots::new(depth, bits);
+    fn reach(&mut self, [first, second]: [Size; 2]) {
+        let mut near = Slots::new(first);
         near.fill(
             (0, 0, self.solved_slice),
             FACE_TURNS,
@@ -346,7 +334,7 @@ impl ThreeSolver {
             |(a, b, c), t| (self.twist[a][t] as usize, self.flip[b][t] as usize, self.slice[c][t] as usize),
         );
         self.near = near;
-        let mut near = Slots::new(second.0, second.1);
+        let mut near = Slots::new(second);
         near.fill(
             (0, 0, 0),
             SQUARE_TURNS.len(),
@@ -366,22 +354,19 @@ impl ThreeSolver {
         self.corners_left[c * 24 + m].max(self.edges_left[e * 24 + m]) as usize
     }
 
-    fn views(&self, turns: &Turns, starts: &[Start], barred: Option<usize>) -> Vec<View> {
+    fn views(&self, turns: &Turns, cube: &Cube, barred: Option<usize>) -> Vec<View> {
         let mut out = Vec::new();
-        for (start, Start { cube, cost }) in starts.iter().enumerate() {
-            for axis in 0..3 {
-                let Cube { corners, wings: edges, .. } = turns.spin(cube, axis);
-                let barred = barred.map(|b| turns.axis_after_spin(b, axis));
-                out.push(View { corners, edges, start, axis, backwards: false, cost: *cost, barred });
-                let (corners, edges) = (inverse(&corners), inverse(&edges));
-                out.push(View { corners, edges, start, axis, backwards: true, cost: *cost, barred });
-            }
+        for axis in 0..3 {
+            let Cube { corners, wings: edges, .. } = turns.spin(cube, axis);
+            let barred = barred.map(|b| turns.axis_after_spin(b, axis));
+            out.push(View { corners, edges, axis, backwards: false, barred });
+            out.push(View { corners: inverse(&corners), edges: inverse(&edges), axis, backwards: true, barred });
         }
         out
     }
 
-    pub fn solve(&self, turns: &Turns, starts: &[Start], budget: usize, barred: Option<usize>) -> Solution {
-        let views = self.views(turns, starts, barred);
+    pub fn solve(&self, turns: &Turns, cube: &Cube, budget: usize, barred: Option<usize>) -> Vec<u8> {
+        let views = self.views(turns, cube, barred);
         let seeds: Vec<_> = views
             .iter()
             .map(|v| {
@@ -389,12 +374,14 @@ impl ThreeSolver {
                 (a, b, c, self.twist_slice.distance(a, c).max(self.flip_slice.distance(b, c)))
             })
             .collect();
-        let mut best = starts.iter().map(|s| s.cost).min().unwrap() + LONGEST + 1;
+        let mut best = LONGEST + 1;
         let mut left = budget;
         let mut answer = None;
-        'deeper: for total in 0usize.. {
+        'deeper: for depth in 0..=LONGEST {
             for (view, &(a, b, c, least)) in views.iter().zip(&seeds) {
-                let Some(depth) = total.checked_sub(view.cost).filter(|&d| d >= least) else { continue };
+                if depth < least {
+                    continue;
+                }
                 let mut search = Search {
                     solver: self,
                     turns,
@@ -417,8 +404,7 @@ impl ThreeSolver {
                     break 'deeper;
                 }
             }
-            if total + 1 >= best {
-                assert!(answer.is_some());
+            if depth + 1 >= best {
                 break;
             }
         }
@@ -427,7 +413,7 @@ impl ThreeSolver {
         if view.backwards {
             path = path.iter().rev().map(|&t| undo(t as usize) as u8).collect();
         }
-        Solution { start: view.start, turns: path }
+        path
     }
 
     pub fn random_state(rng: &mut impl Random) -> Cube {

@@ -10,7 +10,9 @@ for round in $(seq "$rounds"); do
         java -cp "lib/*:." Tnoodle $event 300 2000 2>/dev/null | grep '^{'
     done
     for event in 333 sq1; do
-        node one.js large $event 5000 6000 | grep '^{'
+        for library in ours large; do
+            node one.js $library $event 5000 6000 | grep '^{'
+        done
     done
 done
 for round in $(seq 14); do
